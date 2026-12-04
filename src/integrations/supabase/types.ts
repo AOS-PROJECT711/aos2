@@ -24,6 +24,7 @@ export type Database = {
           id: string
           mime_type: string | null
         }
+        ComputedFields: never
         Insert: {
           classroom_id: string
           created_at?: string
@@ -60,6 +61,7 @@ export type Database = {
           name: string
           viewer_code: string
         }
+        ComputedFields: never
         Insert: {
           admin_code: string
           created_at?: string
@@ -83,6 +85,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -104,6 +107,7 @@ export type Database = {
           expires_at: string | null
           owner_id: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -124,6 +128,7 @@ export type Database = {
           owner_id: string
           share_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           owner_id: string
@@ -156,6 +161,7 @@ export type Database = {
           mime_type: string | null
           owner_id: string | null
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -191,6 +197,7 @@ export type Database = {
           member_id: string
           mime_type: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           file_name: string
@@ -236,6 +243,7 @@ export type Database = {
           name: string
           token_hash: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           group_id: string
@@ -269,6 +277,7 @@ export type Database = {
           id: string
           member_id: string
         }
+        ComputedFields: never
         Insert: {
           content?: string
           created_at?: string
@@ -317,6 +326,7 @@ export type Database = {
           id: string
           owner_hash: string
         }
+        ComputedFields: never
         Insert: {
           code_hash: string
           created_at?: string
@@ -340,6 +350,7 @@ export type Database = {
           created_at: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           code_hash: string
           content: string
