@@ -11,3 +11,6 @@
 - [x] Add optional email/password sign-up, sign-in, sign-out, and secure email-link password recovery without changing guest sharing
 - [x] Add account history for sent shares and opened received codes, with owner-only file management and removable received-history entries
 - [ ] Verify guest and signed-in sharing flows, auth recovery states, private history access, and mobile layout
+- [ ] Let classroom admins change their admin code
+- [ ] Allow classroom students to upload PDFs and manage only their own uploads
+- [ ] Verify classroom admin/student permissions and file controls

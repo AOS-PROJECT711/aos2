@@ -27,14 +27,21 @@ import {
   deleteClassroomFile,
   renameClassroom,
   changeViewerCode,
+  changeAdminCode,
+  getStudentClassroomUploadUrl,
+  addStudentClassroomFile,
+  renameOwnClassroomFile,
+  deleteOwnClassroomFile,
 } from "@/lib/classroom.functions";
+import { isStudentPdfFile } from "@/lib/classroom-access";
 
 type Room = {
   code: string;
+  memberToken: string;
   isAdmin: boolean;
   name: string;
   viewerCode: string | null;
-  files: { id: string; name: string; size: number; createdAt: string; url: string; viewUrl: string }[];
+  files: { id: string; name: string; size: number; createdAt: string; url: string; viewUrl: string; canManage: boolean }[];
 };
 
 function formatSize(b: number) {
@@ -50,6 +57,16 @@ function formatSize(b: number) {
 
 function shareLink(code: string) {
   return `${window.location.origin}/?room=${code}`;
+}
+
+function getOrCreateMemberToken(code: string) {
+  const key = `aos-classroom-member-${code.toUpperCase()}`;
+  const stored = window.localStorage.getItem(key);
+  if (stored && /^[a-f0-9]{64}$/i.test(stored)) return stored;
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const token = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  window.localStorage.setItem(key, token);
+  return token;
 }
 
 function CopyCode({ label, code, icon }: { label: string; code: string; icon: React.ReactNode }) {
@@ -104,9 +121,10 @@ export function ClassroomPanel({ initialCode }: { initialCode?: string | undefin
   }, [initialCode]);
 
   async function load(c: string, n?: string) {
-    const res = await open({ data: { code: c, name: n } });
+    const memberToken = getOrCreateMemberToken(c);
+    const res = await open({ data: { code: c, name: n, memberToken } });
     if (!res.found) throw new Error(n !== undefined ? "Classroom name or admin code is wrong." : "No classroom found for that code.");
-    setRoom({ code: c, isAdmin: res.isAdmin, name: res.name, viewerCode: res.viewerCode, files: res.files });
+    setRoom({ code: c, memberToken, isAdmin: res.isAdmin, name: res.name, viewerCode: res.viewerCode, files: res.files });
   }
 
   async function onCreate(e: React.FormEvent) {
@@ -139,7 +157,7 @@ export function ClassroomPanel({ initialCode }: { initialCode?: string | undefin
     return (
       <RoomView
         room={room}
-        reload={(n) => load(room.code, room.isAdmin ? (n ?? room.name) : undefined)}
+        reload={(n, c) => load(c ?? room.code, room.isAdmin ? (n ?? room.name) : undefined)}
         leave={() => { setRoom(null); setCreated(null); }}
       />
     );
@@ -252,16 +270,21 @@ export function ClassroomPanel({ initialCode }: { initialCode?: string | undefin
   );
 }
 
-function RoomView({ room, reload, leave }: { room: Room; reload: (name?: string) => Promise<void>; leave: () => void }) {
+function RoomView({ room, reload, leave }: { room: Room; reload: (name?: string, code?: string) => Promise<void>; leave: () => void }) {
   const getUrl = useServerFn(getClassroomUploadUrl);
+  const getStudentUrl = useServerFn(getStudentClassroomUploadUrl);
   const [showQr, setShowQr] = useState(false);
   const [transfer, setTransfer] = useState<TransferProgress | null>(null);
   const [viewing, setViewing] = useState<{ url: string; name: string } | null>(null);
   const addFile = useServerFn(addClassroomFile);
+  const addStudentFile = useServerFn(addStudentClassroomFile);
   const renameFile = useServerFn(renameClassroomFile);
+  const renameOwnFile = useServerFn(renameOwnClassroomFile);
   const delFile = useServerFn(deleteClassroomFile);
+  const delOwnFile = useServerFn(deleteOwnClassroomFile);
   const renameRoom = useServerFn(renameClassroom);
   const setViewer = useServerFn(changeViewerCode);
+  const setAdminCode = useServerFn(changeAdminCode);
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -282,6 +305,10 @@ function RoomView({ room, reload, leave }: { room: Room; reload: (name?: string)
   async function upload(list: FileList | null) {
     if (!list?.length) return;
     const files = Array.from(list);
+    if (!room.isAdmin && files.some((file) => !isStudentPdfFile(file.name, file.type))) {
+      setError("Students can upload PDF files only.");
+      return;
+    }
     await run("upload", async () => {
       const started = performance.now();
       const total = files.reduce((sum, file) => sum + file.size, 0);
@@ -289,18 +316,24 @@ function RoomView({ room, reload, leave }: { room: Room; reload: (name?: string)
       let completed = 0;
       setTransfer(transferProgress(0, total, 0));
       await parallelTransfers(files, async (f, i) => {
-        const { path, token } = await getUrl({ data: { adminCode: room.code, fileName: f.name } });
+        const { path, token } = room.isAdmin
+          ? await getUrl({ data: { adminCode: room.code, fileName: f.name } })
+          : await getStudentUrl({ data: { viewerCode: room.code, memberToken: room.memberToken, fileName: f.name } });
         const encoded = path.split("/").map(encodeURIComponent).join("/");
         await uploadFile(`${import.meta.env['VITE_SUPABASE_URL']}/storage/v1/object/upload/sign/classrooms/${encoded}?token=${encodeURIComponent(token)}`, f, {
           apikey: import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'],
           "x-upsert": "false",
           "cache-control": "max-age=3600",
-          "content-type": f.type || "application/octet-stream",
+          "content-type": room.isAdmin ? f.type || "application/octet-stream" : "application/pdf",
         }, (bytes) => {
           loaded[i] = bytes;
           setTransfer(transferProgress(loaded.reduce((sum, value) => sum + value, 0), total, performance.now() - started));
         }, "PUT");
-        await addFile({ data: { adminCode: room.code, path, name: f.name, size: f.size, mime: f.type || null } });
+        if (room.isAdmin) {
+          await addFile({ data: { adminCode: room.code, path, name: f.name, size: f.size, mime: f.type || null } });
+        } else {
+          await addStudentFile({ data: { viewerCode: room.code, memberToken: room.memberToken, path, name: f.name, size: f.size, mime: f.type || null } });
+        }
         completed++;
         setBusy(`upload ${completed}/${files.length}`);
       });
@@ -364,35 +397,50 @@ function RoomView({ room, reload, leave }: { room: Room; reload: (name?: string)
           </button>
           <CopyCode label="Admin code — keep private" code={room.code} icon={<KeyRound className="h-5 w-5" />} />
           <button
-            onClick={() => input.current?.click()}
-            disabled={!!busy}
-            className="mt-2 flex w-full flex-col items-center rounded-2xl border-2 border-dashed border-input bg-background/40 py-6"
-          >
-            {busy.startsWith("upload") ? (
-              <Loader2 className="h-7 w-7 animate-spin text-primary" />
-            ) : (
-              <CloudUpload className="h-7 w-7 text-primary" />
-            )}
-            <span className="mt-2 text-sm font-semibold">
-              {busy.startsWith("upload") ? `Uploading ${busy.replace("upload ", "")}…` : "Upload files to classroom"}
-            </span>
-          </button>
-          {transfer && <TransferStatus progress={transfer} label={busy.startsWith("upload") ? "Uploading" : "Uploaded"} />}
-          <input
-            ref={input}
-            type="file"
-            multiple
-            hidden
-            onChange={(e) => {
-              upload(e.target.files);
-              e.target.value = "";
+            onClick={() => {
+              const next = prompt("New admin code (6–10 letters + numbers)", room.code)?.trim().toUpperCase();
+              if (!next) return;
+              if (!/^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6,10}$/.test(next)) return setError("Code must be 6–10 characters with letters and numbers.");
+              run("admin-code", () => setAdminCode({ data: { adminCode: room.code, newAdminCode: next } }), room.name, next);
             }}
-          />
+            className="w-full rounded-full border py-2 text-sm font-semibold text-muted-foreground hover:text-foreground"
+          >
+            Change admin code
+          </button>
         </div>
       )}
 
+      <div className="mt-4 space-y-2">
+        <button
+          onClick={() => input.current?.click()}
+          disabled={!!busy}
+          className="flex w-full flex-col items-center rounded-2xl border-2 border-dashed border-input bg-background/40 py-6"
+        >
+          {busy.startsWith("upload") ? (
+            <Loader2 className="h-7 w-7 animate-spin text-primary" />
+          ) : (
+            <CloudUpload className="h-7 w-7 text-primary" />
+          )}
+          <span className="mt-2 text-sm font-semibold">
+            {busy.startsWith("upload") ? `Uploading ${busy.replace("upload ", "")}…` : room.isAdmin ? "Upload files to classroom" : "Upload PDF files"}
+          </span>
+        </button>
+        {transfer && <TransferStatus progress={transfer} label={busy.startsWith("upload") ? "Uploading" : "Uploaded"} />}
+        <input
+          ref={input}
+          type="file"
+          accept={room.isAdmin ? undefined : ".pdf,application/pdf"}
+          multiple
+          hidden
+          onChange={(e) => {
+            upload(e.target.files);
+            e.target.value = "";
+          }}
+        />
+      </div>
+
       <div className="mt-5 mb-2 text-sm text-muted-foreground">
-        {room.files.length} file{room.files.length === 1 ? "" : "s"} · kept until the admin deletes them
+        {room.files.length} file{room.files.length === 1 ? "" : "s"} · kept until their uploader or the admin deletes them
       </div>
       {room.files.length === 0 ? (
         <p className="rounded-2xl border bg-background/40 p-6 text-center text-sm text-muted-foreground">No files yet.</p>
@@ -405,13 +453,15 @@ function RoomView({ room, reload, leave }: { room: Room; reload: (name?: string)
                 <div className="truncate text-sm font-semibold">{f.name}</div>
                 <div className="text-xs text-muted-foreground">{formatSize(f.size)}</div>
               </div>
-              {room.isAdmin && (
+              {(room.isAdmin || f.canManage) && (
                 <>
                   <button
                     aria-label={`Rename ${f.name}`}
                     onClick={() => {
                       const n = prompt("New file name", f.name)?.trim();
-                      if (n) run("rename", () => renameFile({ data: { adminCode: room.code, fileId: f.id, name: n } }));
+                      if (n) run("rename", () => room.isAdmin
+                        ? renameFile({ data: { adminCode: room.code, fileId: f.id, name: n } })
+                        : renameOwnFile({ data: { viewerCode: room.code, memberToken: room.memberToken, fileId: f.id, name: n } }));
                     }}
                     className="p-1 text-muted-foreground hover:text-foreground"
                   >
@@ -420,7 +470,9 @@ function RoomView({ room, reload, leave }: { room: Room; reload: (name?: string)
                   <button
                     aria-label={`Delete ${f.name}`}
                     onClick={() => {
-                      if (confirm(`Delete ${f.name}?`)) run("delete", () => delFile({ data: { adminCode: room.code, fileId: f.id } }));
+                      if (confirm(`Delete ${f.name}?`)) run("delete", () => room.isAdmin
+                        ? delFile({ data: { adminCode: room.code, fileId: f.id } })
+                        : delOwnFile({ data: { viewerCode: room.code, memberToken: room.memberToken, fileId: f.id } }));
                     }}
                     className="p-1 text-muted-foreground hover:text-destructive"
                   >

@@ -43,6 +43,13 @@
       "when": 1795313357150,
       "tag": "0005_secure_owned_share_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796593472003,
+      "tag": "0006_classroom_student_upload_ownership",
+      "breakpoints": true
     }
   ]
 }

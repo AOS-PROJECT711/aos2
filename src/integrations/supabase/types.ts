@@ -23,6 +23,7 @@ export type Database = {
           file_size: number
           id: string
           mime_type: string | null
+          uploaded_by_hash: string | null
         }
         ComputedFields: never
         Insert: {
@@ -33,6 +34,7 @@ export type Database = {
           file_size?: number
           id?: string
           mime_type?: string | null
+          uploaded_by_hash?: string | null
         }
         Update: {
           classroom_id?: string
@@ -42,6 +44,7 @@ export type Database = {
           file_size?: number
           id?: string
           mime_type?: string | null
+          uploaded_by_hash?: string | null
         }
         Relationships: [
           {
