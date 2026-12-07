@@ -289,12 +289,12 @@ function RoomView({ room, reload, leave }: { room: Room; reload: (name?: string,
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
-  async function run(label: string, fn: () => Promise<unknown>, newName?: string) {
+  async function run(label: string, fn: () => Promise<unknown>, newName?: string, newCode?: string) {
     setBusy(label);
     setError("");
     try {
       await fn();
-      await reload(newName);
+      await reload(newName, newCode);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
